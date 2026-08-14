@@ -1,0 +1,247 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Self Inspection App</title>
+  <style>
+    :root{--green:#0b6b57;--dark:#17352d;--muted:#687b74;--line:#dce8e2;--bg:#f3f7f5;--mint:#e7f5ef;--red:#b6433d}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--dark);font:14px/1.6 Arial,"Noto Sans JP",sans-serif}
+    .app{max-width:1180px;margin:auto;padding:18px 20px 60px}.card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 5px 20px rgba(20,70,55,.05)}
+    header{display:flex;justify-content:space-between;gap:14px;align-items:center;margin-bottom:14px}h1{margin:0;font-size:23px}header p{margin:2px 0 0;color:var(--muted);font-size:12px}
+    .actions,.toolbar{display:flex;gap:8px;flex-wrap:wrap}.actions{align-items:center}.toolbar{margin-bottom:14px;align-items:end}.field{display:grid;gap:4px;min-width:160px}.field label{font-size:11px;font-weight:700;color:var(--muted)}.sync{font-size:11px;color:var(--muted);padding:0 4px}.sync.error{color:var(--red)}
+    button,select,input,textarea{font:inherit;border:1px solid #cadad3;border-radius:8px;padding:9px;background:#fff;color:var(--dark)}button{cursor:pointer;font-weight:700}.primary{background:var(--green);border-color:var(--green);color:#fff}.danger{color:var(--red)}
+    .layout{display:grid;grid-template-columns:1.45fr .75fr;gap:14px}.head{display:flex;justify-content:space-between;gap:10px;align-items:center}.head h2{margin:0;font-size:17px}.summary{font-size:11px;color:var(--muted)}
+    .group{margin-top:16px;background:var(--mint);border-left:4px solid var(--green);padding:8px 10px;font-weight:800}.item{display:grid;grid-template-columns:28px 1fr 116px 58px 58px;gap:8px;align-items:start;padding:12px 0;border-top:1px solid #edf2ef}.item input[type=checkbox]{width:20px;height:20px;accent-color:var(--green)}.item h3{margin:0;font-size:14px}.item p{margin:4px 0 0;color:var(--muted);font-size:12px}.item b{color:#31544a}
+    .upload{border:2px dashed #b6d2c7;border-radius:10px;padding:12px}.upload input{width:100%}.files{margin:10px 0;padding:0;list-style:none}.files li{border-bottom:1px solid #edf2ef;padding:7px 0;font-size:12px}.note{width:100%;min-height:115px;resize:vertical}.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#173f35;color:#fff;padding:10px 15px;border-radius:8px;display:none}.toast.show{display:block}
+    @media(max-width:760px){.app{padding:10px 10px 72px}.card{padding:14px;border-radius:12px}.layout{grid-template-columns:1fr}.actions{width:100%}.actions .sync{width:100%}.actions button{flex:1;min-width:92px}.toolbar{gap:10px}.toolbar>button{flex:1}.field{min-width:100%;width:100%}header{align-items:flex-start;flex-direction:column}button,select,input,textarea{min-height:46px;font-size:16px}.head{align-items:flex-start}.head h2{font-size:16px}.item{grid-template-columns:32px minmax(0,1fr) minmax(0,1fr);gap:8px;padding:14px 0}.item>div{grid-column:2/4;min-width:0}.item select{grid-column:1/4;width:100%}.item button[data-edit]{grid-column:2}.item button[data-delete]{grid-column:3}.item h3{font-size:15px}.item p{font-size:13px;overflow-wrap:anywhere}.files a{overflow-wrap:anywhere}.upload{padding:14px}}
+  </style>
+</head>
+<body>
+<main class="app">
+  <header class="card">
+    <div><h1 id="appTitle"></h1><p id="appSub"></p></div>
+    <div class="actions"><span id="syncStatus" class="sync">共有サーバーへ接続中...</span><button id="printBtn"></button><button id="excelBtn"></button><button id="saveBtn" class="primary"></button></div>
+  </header>
+  <section class="card toolbar">
+    <div class="field"><label id="projectLabel"></label><select id="projectSelect"></select></div><button id="addProjectBtn"></button><button id="deleteProjectBtn" class="danger"></button>
+    <div class="field"><label id="tradeLabel"></label><select id="tradeSelect"></select></div>
+    <div class="field"><label id="dateLabel"></label><input id="inspectionDate" type="date"></div>
+    <div class="field"><label id="inspectorLabel"></label><input id="inspectorName"></div>
+  </section>
+  <div class="layout">
+    <section class="card"><div class="head"><div><h2 id="sheetTitle"></h2><div class="summary" id="summary"></div></div><button id="addItemBtn"></button></div><div id="checklist"></div></section>
+    <aside class="card"><div class="head"><h2 id="drawingTitle"></h2></div><div class="upload"><div id="drawingHelp"></div><input id="drawingInput" type="file" accept="image/*,application/pdf" multiple></div><ul class="files" id="fileList"></ul><label id="noteLabel"></label><textarea class="note" id="overallNote"></textarea></aside>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+(function(){
+  "use strict";
+  var J={
+    title:'\u81ea\u4e3b\u691c\u67fb\u30a2\u30d7\u30ea',sub:'\u65e5\u5efa\u9023\u306e\u65bd\u5de5\u8a08\u753b\u66f8\u306b\u57fa\u3065\u304f\u73fe\u5834\u691c\u67fb\u8a18\u9332',print:'\u5370\u5237 / PDF',excel:'Excel\u51fa\u529b',save:'\u4fdd\u5b58',project:'\u73fe\u5834',addProject:'\u73fe\u5834\u8ffd\u52a0',deleteProject:'\u73fe\u5834\u524a\u9664',trade:'\u5de5\u7a2e',date:'\u691c\u67fb\u65e5',inspector:'\u78ba\u8a8d\u8005',sheet:'\u81ea\u4e3b\u691c\u67fb\u8868',addItem:'\u9805\u76ee\u8ffd\u52a0',drawing:'\u56f3\u9762\u30fb\u8cc7\u6599',drawingHelp:'\u65bd\u5de5\u56f3\u30fb\u914d\u7b4b\u56f3\u30fbPDF\u3092\u9078\u629e',note:'\u7dcf\u5408\u6240\u898b\u30fb\u662f\u6b63\u6307\u793a',criterion:'\u5224\u5b9a\u57fa\u6e96',remedy:'\u4e0d\u5408\u683c\u6642',edit:'\u7de8\u96c6',del:'\u524a\u9664',untested:'\u672a\u691c\u67fb',pass:'\u9069\u5408',fail:'\u4e0d\u9069\u5408',na:'\u8a72\u5f53\u306a\u3057',saved:'\u4fdd\u5b58\u3057\u307e\u3057\u305f',siteName:'\u73fe\u5834\u540d',itemName:'\u691c\u67fb\u9805\u76ee',group:'\u533a\u5206',confirmDelete:'\u524a\u9664\u3057\u307e\u3059\u304b\uff1f',cannotDelete:'\u73fe\u5834\u306f1\u4ef6\u4ee5\u4e0a\u5fc5\u8981\u3067\u3059',noFiles:'\u6dfb\u4ed8\u56f3\u9762\u306f\u3042\u308a\u307e\u305b\u3093'
+  };
+  var trades={
+    rebar:{name:'鉄筋工事',items:[
+      ['設計図書確認','施工図・設計図・仕様書・配筋基準図','図面相互が整合し、設計変更・質疑回答・事前検討事項が反映されている','施工図を修正し、監理者と再確認'],
+      ['設計図書確認','施工方法との整合','揚重・組立順序・継手工法・設備納まりを含め施工可能な図面である','施工方法を再検討し施工図を修正'],
+      ['設計図書確認','配筋リスト・断面リスト','基礎・柱・梁・壁・床の符号、径、本数、ピッチが設計図書と一致','リストを修正し再照合'],
+      ['材料受入','鉄筋の規格・材質','JIS G 3112適合品で、発注書・ミルシート・ロールマークが一致','不適合材を隔離し交換'],
+      ['材料受入','鉄筋径・数量・長さ','納品書・加工帳・荷札と搬入材が一致','不足・誤納品を是正'],
+      ['材料受入','外観状態','有害な錆、油、泥、著しい曲がり・損傷がない','清掃、矯正または交換'],
+      ['材料受入','保管・仮置き','種類・径別に区分し、地面から離してシート養生されている','再整理し防錆・防汚養生'],
+      ['加工','加工帳・荷札','部材符号、径、形状、数量、使用箇所が施工図と一致','加工帳・荷札を修正'],
+      ['加工','切断長さ・加工寸法','設計図書・加工帳に対し許容差内','再加工または交換'],
+      ['加工','末端部折曲げ形状','フック角度、余長、曲げ内法直径が仕様書どおり','再加工または交換'],
+      ['加工','加工後の外観','曲げ部に割れ・欠け・有害な損傷がない','不良材を交換'],
+      ['共通','鉄筋の種類・径','各部位の材質記号と呼び径が設計図書どおり','正規材へ交換'],
+      ['共通','鉄筋本数・配列','本数、X・Y方向、上下関係、内外関係が設計図書どおり','配筋を修正'],
+      ['共通','鉄筋間隔・ピッチ','設計ピッチおよび最小あき寸法を確保','配筋間隔を修正'],
+      ['共通','定着長さ','直線定着・折曲げ定着とも仕様書・配筋基準図どおり','定着方法を是正し再検査'],
+      ['共通','継手長さ','重ね継手長さが径・材質・コンクリート強度に応じた規定値以上','継手をやり直す'],
+      ['共通','継手位置・集中防止','応力の小さい位置で、同一断面に継手が集中していない','継手位置を変更'],
+      ['共通','かぶり厚さ','部位別の設計かぶりを確保し、許容差内','スペーサ追加・配筋位置修正'],
+      ['共通','スペーサの材質・寸法','部位に適した材質で、設計かぶり＋ふかし寸法に適合','適正なスペーサへ交換'],
+      ['共通','スペーサ配置間隔','柱・梁・壁・床ごとの標準配置間隔以内で、移動しない','スペーサを追加・固定'],
+      ['共通','結束状態','交差部・要所が結束され、コンクリート打設時に移動しない','結束線を追加'],
+      ['共通','清掃状態','結束線屑、木片、泥、油、異物が残っていない','清掃後に再検査'],
+      ['基礎','基礎主筋の径・本数・配列','X・Y方向、上下関係、径、本数が基礎リストどおり','基礎主筋を修正'],
+      ['基礎','基礎主筋の定着・フック','柱・基礎梁への定着、端部フックが基準図どおり','定着・フックを修正'],
+      ['基礎','底盤筋・ベース筋','径、ピッチ、上下、端部、かぶりが設計図書どおり','底盤筋を修正'],
+      ['基礎','基礎フープ・スターラップ','径、ピッチ、フック、中子、結束が設計図書どおり','フープ等を修正'],
+      ['基礎','柱差筋の位置','通り芯、柱位置、主筋間隔、出寸法が正確で打設時に動かない','位置修正・固定補強'],
+      ['基礎','基礎スペーサ・馬筋','所定かぶりと上端筋高さを保持できる数量・配置','追加・配置修正'],
+      ['基礎梁','基礎梁主筋','径、本数、上下関係、定着、継手位置が基礎梁リストどおり','主筋を修正'],
+      ['基礎梁','スターラップ・中子','径、ピッチ、フック、加密区間、中子本数が設計図書どおり','スターラップ等を修正'],
+      ['基礎梁','人通孔・スリーブ補強','開口位置、径、補強筋の径・本数・長さ・定着が計画どおり','補強筋を追加・修正'],
+      ['柱','柱主筋の径・本数・配列','柱リストどおりで、X・Y方向の配列と芯位置が正確','柱主筋を修正'],
+      ['柱','柱主筋の継手・圧接位置','継手位置・相互のずらし・継手長さが基準図どおり','継手位置を是正'],
+      ['柱','帯筋・フープの径・ピッチ','一般部・柱頭柱脚・接合部の径とピッチが設計図書どおり','帯筋を修正'],
+      ['柱','帯筋フック・中子・結束','フック角度、余長、中子本数、結束が基準図どおり','フック・中子・結束を修正'],
+      ['柱','柱脚・柱頭の主筋納まり','下階柱との接続、上階差筋、梁柱接合部の納まりが適正','納まりを修正し協議'],
+      ['柱','柱スペーサ','1辺につき必要数が所定段数で設置され、かぶりを保持','スペーサを追加'],
+      ['柱','設備配管との離隔','CD管・PF管・ボックスが主筋・帯筋を乱さず必要間隔を確保','配管位置または配筋を修正'],
+      ['梁','梁主筋の径・本数・上下関係','梁リストどおりで、上端筋・下端筋・二段筋の位置が適正','梁主筋を修正'],
+      ['梁','梁主筋の定着・継手位置','柱・梁への定着、継手長さ・位置が基準図どおり','定着・継手を修正'],
+      ['梁','スターラップの径・ピッチ','端部加密区間・中央部の径とピッチが設計図書どおり','スターラップを修正'],
+      ['梁','スターラップのフック・中子','フック角度・余長、中子本数、閉鎖形状が基準図どおり','フック・中子を修正'],
+      ['梁','梁下端筋とスターラップの結束','梁下端筋がスターラップと確実に結束され移動しない','結束を追加'],
+      ['梁','腹筋・幅止め筋','径、本数、ピッチ、配置が設計図書・配筋基準図どおり','腹筋・幅止め筋を修正'],
+      ['梁','梁スペーサ','所定かぶりを確保し、概ね1.5m以内に配置','スペーサを追加・修正'],
+      ['梁','スリーブ・貫通孔補強','位置・径・離隔、補強筋の径・本数・長さ・定着が承認図どおり','スリーブ位置・補強筋を修正'],
+      ['床・スラブ','床厚・上端筋・下端筋位置','床厚、上下端筋位置、かぶりが設計図書どおり','バーサポート・配筋位置を修正'],
+      ['床・スラブ','床筋の径・ピッチ・方向','短辺・長辺方向、径、ピッチが床リストどおり','床筋を修正'],
+      ['床・スラブ','定着・継手・ベンド位置','梁への定着、継手長さ・位置、ベンド位置が基準図どおり','定着・継手を修正'],
+      ['床・スラブ','バー型スペーサ・馬筋','上下端筋を所定位置に保持し、配置間隔が適正','スペーサ・馬筋を追加'],
+      ['床・スラブ','開口部・ダメ穴補強','開口補強筋の径・本数・位置、ダメ穴部配筋が計画どおり','補強筋を追加・修正'],
+      ['床・スラブ','上階壁・柱の差筋','位置、径、ピッチ、定着長さ、出寸法が設計図書どおり','差筋を修正・固定'],
+      ['壁','壁縦筋・横筋の径・ピッチ','壁リストどおりで、内外・上下関係が正しい','壁筋を修正'],
+      ['壁','壁筋の定着・継手','柱・梁・床への定着、継手長さ・位置が基準図どおり','定着・継手を修正'],
+      ['壁','壁厚・かぶり・倒れ','幅止め筋・スペーサで壁厚とかぶりを保持し、倒れが許容差内','幅止め・スペーサを修正'],
+      ['壁','開口部補強筋','開口周囲・隅角部の径、本数、長さ、位置が設計図書どおり','開口補強筋を追加・修正'],
+      ['壁','誘発目地部の補強','目地位置、補強筋の径・本数・間隔が設計図書どおり','補強筋を修正'],
+      ['壁','差筋・後打ち部の納まり','差筋位置・定着・継手、止水・後打ち部補強が計画どおり','差筋・補強を修正'],
+      ['設備関連','CD管・PF管・ボックス','鉄筋を切断・移動せず、鉄筋相互間隔とかぶりを阻害しない','設備位置を変更し配筋復旧'],
+      ['設備関連','外壁内の配管','原則として外壁内に不要な配管埋込みがない','配管ルートを変更'],
+      ['設備関連','設備開口・スリーブ位置','構造図・設備図・スリーブ図が整合し、主筋を避けている','位置変更・補強協議'],
+      ['圧接・機械式継手','圧接部の外観','ふくらみ径・長さ、偏心、折れ曲がり、圧接面ずれが基準内','切除して再圧接'],
+      ['圧接・機械式継手','圧接部の検査記録','外観検査・抜取検査・超音波検査の記録と識別がある','追加検査・不良部補修'],
+      ['圧接・機械式継手','機械式継手の施工','使用工法の要領書どおりで、マーキング・締付け・挿入長さが適正','継手を再施工'],
+      ['溶接','溶接閉鎖形フープ・溶接金網','工場資格・製品規格・溶接部外観・寸法が承認内容どおり','不良品を交換'],
+      ['打設前最終確認','配筋全体の乱れ・移動','歩行、設備施工、型枠施工後も配筋位置が保持されている','配筋を復旧し再検査'],
+      ['打設前最終確認','結束線・スペーサ・清掃','結束線の倒し、スペーサ固定、型枠内清掃が完了','手直し・清掃後に再検査'],
+      ['是正確認','指摘事項の是正','指摘番号ごとに是正方法・是正日・確認者・写真番号が記録されている','未是正箇所を再是正'],
+      ['是正確認','是正後の再検査','是正後に判定基準を満たし、監督員・担当者が確認済み','合格まで再是正・再検査']
+    ]},
+    form:{name:'型枠工事',items:[
+      ['設計図書確認','型枠施工図・躯体図・設備図','通り芯、部材寸法、開口、埋込物、ふかしが相互に整合','施工図を修正し再承認'],
+      ['材料受入','せき板・桟木・鋼製型枠','材質、厚さ、転用回数、損傷状態が計画どおり','不良材を交換'],
+      ['材料受入','支保工・パイプサポート','規格、許容荷重、変形・損傷の有無を確認','不良材を隔離・交換'],
+      ['組立','通り芯・位置・部材寸法','柱・壁・梁・床の位置と寸法が施工図どおりで許容差内','型枠位置・寸法を修正'],
+      ['組立','鉛直・水平・建入れ','柱壁の倒れ、梁床のレベル・むくりが管理値内','建入れ・レベルを調整'],
+      ['組立','セパレータ・フォームタイ','径、間隔、締付け、コーン位置が計画どおり','追加・再締付け'],
+      ['組立','支保工の配置・固定','間隔、根がらみ、水平つなぎ、沈下防止が計画どおり','支保工を補強'],
+      ['組立','梁・床型枠の支保','荷重を安全に支持し、偏心・浮き・緩みがない','支保工を追加・調整'],
+      ['組立','目地・継目・隙間','モルタル漏れの恐れがなく、継目段差が許容内','隙間・段差を補修'],
+      ['開口・埋込','開口寸法・位置','建具・設備・構造開口が施工図どおり','開口型枠を修正'],
+      ['開口・埋込','アンカー・インサート・金物','種類、位置、方向、出寸法、固定が施工図どおり','位置修正・再固定'],
+      ['開口・埋込','スリーブ・ボックス','径、位置、レベル、固定、補強筋との干渉がない','位置修正・固定補強'],
+      ['打設前','剥離剤','塗布むら・過剰塗布がなく、鉄筋・打継面を汚していない','拭取り・再塗布'],
+      ['打設前','型枠内清掃','木片、結束線、切粉、泥、溜水がない','清掃・排水後再検査'],
+      ['打設前','散水・湿潤','木製型枠が適度に湿潤し、溜水がない','散水・排水を調整'],
+      ['打設中','変形・漏れ・支保工異常','はらみ、漏漿、沈下、緩みがない','打設を一時停止し補強'],
+      ['脱型','存置期間・強度確認','所定強度・存置期間を満足し、承認後に解体','脱型を延期'],
+      ['脱型','コンクリート損傷防止','角欠け・表面損傷を生じない手順で解体','補修し解体手順を是正'],
+      ['是正確認','指摘事項・再検査','是正内容、確認日、確認者、写真番号が記録済み','是正完了まで再検査']
+    ]},
+    concrete:{name:'コンクリート工事',items:[
+      ['設計図書確認','設計基準強度・品質基準強度','部位別の強度、耐久設計基準強度が設計図書と一致','調合・発注条件を修正'],
+      ['設計図書確認','スランプ・空気量・セメント種類','部位・季節・施工条件に応じた指定値…1437 tokens truncated…・乾燥待ち'],
+      ['施工中','シート張付け・接着','しわ、浮き、口開きがなく全面接着','張替え・再接着'],
+      ['施工中','シート重ね幅・接合部','縦横の重ね幅・接合処理が規定値以上','重ね部を再施工'],
+      ['施工中','塗膜防水の配合・撹拌','主剤・硬化剤比率、撹拌時間、可使時間が適正','材料を廃棄し再配合'],
+      ['施工中','塗膜厚・使用量・工程間隔','規定使用量・回数・乾燥時間を満足','増塗り・再施工'],
+      ['施工中','補強布・増張り','入隅、出隅、ドレン、貫通部に所定の補強','補強を追加'],
+      ['端部納まり','立上り端末・押え金物','端末高さ、固定間隔、シール処理が仕様どおり','端末処理を再施工'],
+      ['端部納まり','ドレン・貫通部','防水層の巻込み、補強、シールが連続','周囲を再施工'],
+      ['保護層','保護モルタル・絶縁材','防水層を損傷せず厚さ・目地が計画どおり','保護層を修正'],
+      ['完了','外観','膨れ、破れ、浮き、しわ、ピンホール、未施工がない','欠陥部を補修'],
+      ['完了','水張り・散水試験','所定時間後に漏水・水位低下がない','漏水箇所を特定し補修'],
+      ['完了','養生・後工程保護','歩行・資材・火気等から防水層を保護','保護養生を追加'],
+      ['是正確認','補修・再試験記録','補修位置、方法、再試験結果、写真が記録済み','記録・再試験完了まで確認']
+    ]},
+    joinery:{name:'建具工事',items:[
+      ['設計図書確認','建具表・施工図・納まり図','符号、種類、寸法、性能、開き勝手、金物が一致','施工図を修正'],
+      ['材料受入','建具本体・枠・金物','承認品で数量・寸法・色・仕上げが一致','不適合品を交換'],
+      ['材料受入','ガラス・パネル・シール材','種類、厚さ、性能、ロット、期限が承認内容どおり','材料を交換'],
+      ['保管','保管・養生','変形、傷、濡れを防ぎ立掛け・区分保管が適正','保管方法を是正'],
+      ['取付前','開口寸法・下地','開口寸法、通り、垂直、取付下地が許容差内','開口・下地を修正'],
+      ['取付','枠位置・レベル・建入れ','芯、出入り、垂直、水平、対角寸法が許容差内','枠位置を調整'],
+      ['取付','アンカー・溶接・固定','種類、間隔、溶接長、固定強度が施工図どおり','固定を追加・再施工'],
+      ['取付','枠周囲充填','モルタル・発泡材等が隙間なく充填されている','再充填'],
+      ['取付','防錆・異種金属接触','溶接部防錆と電食防止処理が適正','防錆・絶縁処理を追加'],
+      ['建具本体','吊込み・建付け','隙間、召合せ、戸当り、戸車、丁番が適正','建付けを調整'],
+      ['機能','開閉・施錠・自閉','円滑に作動し、錠前・ドアクローザ・自動閉鎖が正常','金物調整・交換'],
+      ['機能','気密・水密・遮音・防火','要求性能に関係する部品・パッキン・認定表示が適正','部品交換・再施工'],
+      ['ガラス','ガラス種類・厚さ・方向','建具表どおりで、網入・Low-E等の方向が正しい','ガラスを交換'],
+      ['ガラス','セッティングブロック・クリアランス','支持位置・寸法と周囲クリアランスが適正','支持・納まりを修正'],
+      ['シーリング','目地寸法・プライマー・充填','二面接着、厚さ、仕上げ、接着状態が適正','撤去して再施工'],
+      ['完了','傷・へこみ・汚れ・色むら','外観上有害な欠陥がなく清掃済み','補修・交換・清掃'],
+      ['完了','養生・鍵・付属品','養生、鍵管理、付属品、取扱説明書が揃っている','不足品を補完'],
+      ['是正確認','調整・補修記録','指摘、調整内容、確認日、確認者、写真が記録済み','再調整・記録補完']
+    ]},
+    paint:{name:'塗装工事',items:[
+      ['設計図書確認','塗装仕様・色・艶・適用部位','塗装種別、工程、色番号、艶、範囲が仕上表と一致','仕様・施工図を修正'],
+      ['材料受入','塗料・硬化剤・シンナー','メーカー、製品、色、ロット、使用期限が承認品と一致','不適合材を交換'],
+      ['材料保管','温度・火気・換気・区分保管','消防・SDS・メーカー条件に従い保管','保管状態を是正'],
+      ['施工前','下地乾燥・含水状態','下地種類に応じた乾燥状態・含水率基準内','乾燥待ち'],
+      ['施工前','下地清掃','埃、油、錆、レイタンス、脆弱部がない','清掃・ケレン'],
+      ['施工前','下地補修・パテ','欠損、段差、目違い、ビス頭、継目が平滑','パテ・研磨を再施工'],
+      ['施工前','鉄部ケレン・防錆','錆・ミルスケールを除去し防錆塗装済み','再ケレン・防錆'],
+      ['施工前','養生','周辺仕上げ・設備・床を汚損しない養生','養生を追加'],
+      ['施工条件','気温・湿度・結露・換気','メーカー条件内で結露がなく換気が確保','施工延期・環境改善'],
+      ['材料調合','配合比・希釈率・撹拌','主剤・硬化剤・希釈剤が規定比率','材料廃棄・再調合'],
+      ['材料調合','可使時間・熟成時間','メーカー指定時間内に使用','期限超過材を廃棄'],
+      ['下塗り','塗料種別・塗布量・塗り残し','下地に適合し規定塗布量、全面均一','再下塗り'],
+      ['中塗り','工程間隔・研磨・塗布量','所定乾燥時間後に研磨・清掃し規定量塗布','乾燥待ち・再施工'],
+      ['上塗り','色・艶・塗布量','色見本と一致し、規定量・回数を満足','再上塗り'],
+      ['施工中','膜厚','乾燥膜厚が仕様・メーカー基準以上','増塗り'],
+      ['施工中','塗りむら・透け・たれ','むら、透け、たれ、刷毛目、ローラー目が許容範囲','研磨・再塗装'],
+      ['施工中','付着性','膨れ、剥がれ、層間剥離がない','原因除去後に再塗装'],
+      ['完了','色違い・艶違い・見切り','同一面の色艶が均一で見切りが通っている','再塗装・見切り修正'],
+      ['完了','汚損・養生撤去・清掃','周辺汚損がなく養生撤去・清掃済み','清掃・補修'],
+      ['完了','換気・臭気・乾燥','使用開始までに十分乾燥・換気されている','乾燥・換気期間を延長'],
+      ['是正確認','補修塗り・再検査記録','補修範囲、使用材料、再検査、写真が記録済み','補修・記録完了まで確認']
+    ]}
+  };
+  var SUPABASE_URL='https://schttjeinzdhjemgtdvi.supabase.co';
+  var SUPABASE_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InNjaHR0amVpbnpkaGplbWd0ZHZpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODYzNDAwNjEsImV4cCI6MjEwMTkxNjA2MX0.b5dROHySXPCO73PQqKWEemwcQE0SuX7fYL7bXMBUjsw';
+  var KEY='nikkenren-inspection-v3';
+  var DEFAULT_STATE={active:'site-1',projects:[{id:'site-1',name:'\u73fe\u58341',records:{}}]};
+  var state;
+  try{state=JSON.parse(localStorage.getItem(KEY)||'null')}catch(e){state=null}
+  if(!state||!state.projects){state=JSON.parse(JSON.stringify(DEFAULT_STATE))}
+  var activeTrade='rebar',attachments=[],saveTimer=null,saving=false,dirty=false,lastServerUpdated='';
+  function id(x){return document.getElementById(x)}
+  function escapeHtml(v){return String(v==null?'':v).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+  function setSync(t,error){id('syncStatus').textContent=t;id('syncStatus').className='sync'+(error?' error':'')}
+  function apiHeaders(extra){var h={'apikey':SUPABASE_KEY,'Authorization':'Bearer '+SUPABASE_KEY};for(var k in extra)h[k]=extra[k];return h}
+  function normaliseState(){if(!state||!Array.isArray(state.projects)||!state.projects.length)state=JSON.parse(JSON.stringify(DEFAULT_STATE));var found=false;for(var i=0;i<state.projects.length;i++)if(state.projects[i].id===state.active)found=true;if(!found)state.active=state.projects[0].id}
+  async function fetchShared(){var res=await fetch(SUPABASE_URL+'/rest/v1/inspection_shared_state?id=eq.shared&select=data,updated_at',{headers:apiHeaders({})});if(!res.ok)throw new Error('共有データ取得エラー '+res.status);return res.json()}
+  async function loadShared(){setSync('\u5171\u6709\u30b5\u30fc\u30d0\u30fc\u3078\u63a5\u7d9a\u4e2d...');try{var rows=await fetchShared();if(rows[0]){state=rows[0].data;lastServerUpdated=rows[0].updated_at||'';normaliseState();localStorage.setItem(KEY,JSON.stringify(state));renderProjects();render()}setSync('\u5171\u6709\u4e2d\u30fb\u81ea\u52d5\u4fdd\u5b58')}catch(e){setSync('\u30aa\u30d5\u30e9\u30a4\u30f3\u30fb\u7aef\u672b\u5185\u306b\u4fdd\u5b58',true)}}
+  async function saveShared(){if(saving)return;if(!dirty){setSync('\u5171\u6709\u4e2d\u30fb\u4fdd\u5b58\u6e08\u307f');return}saving=true;setSync('\u5171\u30b5\u30fc\u30d0\u30fc\u3078\u4fdd\u5b58\u4e2d...');var snapshot=JSON.stringify(state);var stamp=new Date().toISOString();try{var res=await fetch(SUPABASE_URL+'/rest/v1/inspection_shared_state?on_conflict=id',{method:'POST',headers:apiHeaders({'Content-Type':'application/json','Prefer':'resolution=merge-duplicates,return=representation'}),body:JSON.stringify({id:'shared',data:state,updated_at:stamp})});if(!res.ok)throw new Error('共有保存エラー '+res.status);var rows=await res.json();lastServerUpdated=rows[0]&&rows[0].updated_at?rows[0].updated_at:stamp;if(JSON.stringify(state)===snapshot)dirty=false;setSync(dirty?'\u518d\u4fdd\u5b58\u5f85\u3061':'\u5171\u6709\u4e2d\u30fb\u4fdd\u5b58\u6e08\u307f');if(dirty){clearTimeout(saveTimer);saveTimer=setTimeout(saveShared,250)}}catch(e){setSync('\u4fdd\u5b58\u5931\u6557\u30fb\u7aef\u672b\u5185\u306b\u4fdd\u5b58',true)}finally{saving=false}}
+  async function refreshShared(){if(dirty||saving)return;try{var rows=await fetchShared();if(rows[0]&&rows[0].updated_at&&rows[0].updated_at!==lastServerUpdated){state=rows[0].data;lastServerUpdated=rows[0].updated_at;normaliseState();localStorage.setItem(KEY,JSON.stringify(state));renderProjects();render();showToast('\u4ed6\u306e\u5229\u7528\u8005\u306e\u66f4\u65b0\u3092\u53cd\u6620\u3057\u307e\u3057\u305f')}setSync('\u5171\u6709\u4e2d\u30fb\u4fdd\u5b58\u6e08\u307f')}catch(e){setSync('\u540c\u671f\u3067\u304d\u307e\u305b\u3093',true)}}
+  function currentProject(){for(var i=0;i<state.projects.length;i++)if(state.projects[i].id===state.active)return state.projects[i];return state.projects[0]}
+  function templateItems(){return trades[activeTrade].items.map(function(x){return{group:x[0],name:x[1],criterion:x[2],remedy:x[3],status:J.untested,checked:false}})}
+  function record(){var p=currentProject();if(!p.records[activeTrade])p.records[activeTrade]={items:templateItems(),date:new Date().toISOString().slice(0,10),inspector:'',note:'',files:[]};return p.records[activeTrade]}
+  function persist(){normaliseState();localStorage.setItem(KEY,JSON.stringify(state));dirty=true;setSync('\u5909\u66f4\u3092\u4fdd\u5b58\u4e2d...');clearTimeout(saveTimer);saveTimer=setTimeout(saveShared,450)}
+  function showToast(t){id('toast').textContent=t;id('toast').className='toast show';setTimeout(function(){id('toast').className='toast'},1800)}
+  function renderProjects(){id('projectSelect').innerHTML=state.projects.map(function(p){return'<option value="'+escapeHtml(p.id)+'">'+escapeHtml(p.name)+'</option>'}).join('');id('projectSelect').value=state.active}
+  function renderTrades(){id('tradeSelect').innerHTML=Object.keys(trades).map(function(k){return'<option value="'+k+'">'+escapeHtml(trades[k].name)+'</option>'}).join('');id('tradeSelect').value=activeTrade}
+  function render(){var p=currentProject(),r=record(),last='';id('sheetTitle').textContent=p.name+' / '+trades[activeTrade].name+' '+J.sheet;id('inspectionDate').value=r.date||'';id('inspectorName').value=r.inspector||'';id('overallNote').value=r.note||'';id('checklist').innerHTML=r.items.map(function(x,i){var h='';if(x.group!==last){last=x.group;h='<div class="group">'+escapeHtml(x.group)+'</div>'}return h+'<div class="item"><input type="checkbox" data-check="'+i+'" '+(x.checked?'checked':'')+'><div><h3>'+escapeHtml(x.name)+'</h3><p><b>'+J.criterion+':</b> '+escapeHtml(x.criterion)+'<br><b>'+J.remedy+':</b> '+escapeHtml(x.remedy)+'</p></div><select data-status="'+i+'"><option>'+J.untested+'</option><option>'+J.pass+'</option><option>'+J.fail+'</option><option>'+J.na+'</option></select><button data-edit="'+i+'">'+J.edit+'</button><button class="danger" data-delete="'+i+'">'+J.del+'</button></div>'}).join('');var selects=id('checklist').querySelectorAll('select[data-status]');for(var i=0;i<selects.length;i++)selects[i].value=r.items[i].status||J.untested;var done=0,bad=0;for(var j=0;j<r.items.length;j++){if(r.items[j].status===J.pass)done++;if(r.items[j].status===J.fail)bad++}id('summary').textContent='\u5168 '+r.items.length+' / '+J.pass+' '+done+' / '+J.fail+' '+bad;renderFiles()}
+  function renderFiles(){var r=record(),files=r.files||[];id('fileList').innerHTML=files.length?files.map(function(f,i){var name=typeof f==='string'?f:f.name;var link=typeof f==='object'&&f.url?'<a href="'+escapeHtml(f.url)+'" target="_blank" rel="noopener">'+escapeHtml(name)+'</a>':escapeHtml(name);return'<li>'+link+' <button class="danger" data-file-delete="'+i+'">'+J.del+'</button></li>'}).join(''):'<li>'+J.noFiles+'</li>'}
+  function commitForm(){var r=record();r.date=id('inspectionDate').value;r.inspector=id('inspectorName').value;r.note=id('overallNote').value;var status=id('checklist').querySelectorAll('select[data-status]');var checks=id('checklist').querySelectorAll('input[data-check]');for(var i=0;i<r.items.length;i++){r.items[i].status=status[i].value;r.items[i].checked=checks[i].checked}persist()}
+  function objectPath(path){return path.split('/').map(encodeURIComponent).join('/')}
+  async function uploadDrawing(file){var safe=file.name.replace(/[^0-9A-Za-z._-]/g,'_');var path=state.active+'/'+activeTrade+'/'+Date.now()+'-'+Math.random().toString(36).slice(2,8)+'-'+safe;var res=await fetch(SUPABASE_URL+'/storage/v1/object/inspection-drawings/'+objectPath(path),{method:'POST',headers:apiHeaders({'Content-Type':file.type||'application/octet-stream','x-upsert':'false'}),body:file});if(!res.ok)throw new Error('図面アップロードエラー '+res.status);return{name:file.name,path:path,url:SUPABASE_URL+'/storage/v1/object/public/inspection-drawings/'+objectPath(path),type:file.type||''}}
+  async function removeDrawing(file){if(!file||typeof file==='string'||!file.path)return;var res=await fetch(SUPABASE_URL+'/storage/v1/object/inspection-drawings',{method:'DELETE',headers:apiHeaders({'Content-Type':'application/json'}),body:JSON.stringify({prefixes:[file.path]})});if(!res.ok)throw new Error('図面削除エラー '+res.status)}
+  function initLabels(){id('appTitle').textContent=J.title;id('appSub').textContent=J.sub;id('printBtn').textContent=J.print;id('excelBtn').textContent=J.excel;id('saveBtn').textContent=J.save;id('projectLabel').textContent=J.project;id('addProjectBtn').textContent=J.addProject;id('deleteProjectBtn').textContent=J.deleteProject;id('tradeLabel').textContent=J.trade;id('dateLabel').textContent=J.date;id('inspectorLabel').textContent=J.inspector;id('addItemBtn').textContent=J.addItem;id('drawingTitle').textContent=J.drawing;id('drawingHelp').textContent=J.drawingHelp;id('noteLabel').textContent=J.note}
+  id('projectSelect').onchange=function(){commitForm();state.active=this.value;persist();attachments=[];render()};
+  id('tradeSelect').onchange=function(){commitForm();activeTrade=this.value;attachments=[];render()};
+  id('saveBtn').onclick=async function(){commitForm();clearTimeout(saveTimer);await saveShared();showToast('\u5171\u6709\u30b5\u30fc\u30d0\u30fc\u306b\u4fdd\u5b58\u3057\u307e\u3057\u305f')};
+  id('printBtn').onclick=function(){commitForm();window.print()};
+  id('addProjectBtn').onclick=function(){var n=prompt(J.siteName);if(!n)return;commitForm();var newId='site-'+Date.now();state.projects.push({id:newId,name:n,records:{}});state.active=newId;persist();renderProjects();render()};
+  id('deleteProjectBtn').onclick=function(){if(state.projects.length===1){showToast(J.cannotDelete);return}if(!confirm(J.confirmDelete))return;state.projects=state.projects.filter(function(p){return p.id!==state.active});state.active=state.projects[0].id;persist();renderProjects();render()};
+  id('addItemBtn').onclick=function(){var g=prompt(J.group,'\u8ffd\u52a0\u9805\u76ee');var n=prompt(J.itemName);if(!n)return;var c=prompt(J.criterion,'\u8a2d\u56f3\u66f8\u30fb\u65bd\u5de5\u8a08\u753b\u66f8\u306b\u9069\u5408')||'';var m=prompt(J.remedy,'\u662f\u6b63\u5f8c\u306b\u518d\u691c\u67fb')||'';record().items.push({group:g||'\u8ffd\u52a0\u9805\u76ee',name:n,criterion:c,remedy:m,status:J.untested,checked:false});persist();render()};
+  id('checklist').onclick=function(e){var n=e.target.getAttribute('data-edit');var d=e.target.getAttribute('data-delete');var r=record();if(n!==null){var x=r.items[Number(n)];x.group=prompt(J.group,x.group)||x.group;x.name=prompt(J.itemName,x.name)||x.name;x.criterion=prompt(J.criterion,x.criterion)||x.criterion;x.remedy=prompt(J.remedy,x.remedy)||x.remedy;persist();render()}if(d!==null&&confirm(J.confirmDelete)){r.items.splice(Number(d),1);persist();render()}};
+  id('checklist').onchange=function(){commitForm()};
+  id('inspectionDate').onchange=function(){commitForm()};
+  id('inspectorName').oninput=function(){commitForm()};
+  id('overallNote').oninput=function(){commitForm()};
+  id('drawingInput').onchange=async function(){var chosen=Array.prototype.slice.call(this.files),r=record();r.files=r.files||[];this.value='';setSync('\u56f3\u9762\u3092\u30a2\u30c3\u30d7\u30ed\u30fc\u30c9\u4e2d...');try{for(var i=0;i<chosen.length;i++)r.files.push(await uploadDrawing(chosen[i]));persist();renderFiles();showToast('\u56f3\u9762\u3092\u5171\u6709\u3057\u307e\u3057\u305f')}catch(e){setSync('\u56f3\u9762\u306e\u4fdd\u5b58\u306b\u5931\u6557',true);showToast('\u56f3\u9762\u306e\u4fdd\u5b58\u306b\u5931\u6557\u3057\u307e\u3057\u305f')}};
+  id('fileList').onclick=async function(e){var n=e.target.getAttribute('data-file-delete');if(n===null||!confirm(J.confirmDelete))return;var r=record(),file=r.files[Number(n)];try{await removeDrawing(file);r.files.splice(Number(n),1);persist();renderFiles()}catch(err){showToast('\u56f3\u9762\u3092\u524a\u9664\u3067\u304d\u307e\u305b\u3093\u3067\u3057\u305f')}};
+  id('excelBtn').onclick=function(){commitForm();var p=currentProject(),r=record();var rows=[[J.project,p.name],[J.trade,trades[activeTrade].name],[J.date,r.date],[J.inspector,r.inspector],[],['No.',J.group,J.itemName,J.criterion,J.remedy,'\u5224\u5b9a']];for(var i=0;i<r.items.length;i++){var x=r.items[i];rows.push([i+1,x.group,x.name,x.criterion,x.remedy,x.status])}rows.push([],['\u6dfb\u4ed8\u56f3\u9762',(r.files||[]).join(' / ')],[J.note,r.note]);var csv='\ufeff'+rows.map(function(row){return row.map(function(v){return'"'+String(v==null?'':v).replace(/"/g,'""')+'"'}).join(',')}).join('\r\n');var blob=new Blob([csv],{type:'text/csv;charset=utf-8'});var a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='inspection_'+trades[activeTrade].name+'_'+(r.date||'')+'.csv';a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},1000)};
+  normaliseState();initLabels();renderProjects();renderTrades();render();loadShared();setInterval(refreshShared,3000);
+})();
+</script>
+</body>
+</html>
